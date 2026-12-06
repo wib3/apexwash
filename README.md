@@ -1,7 +1,12 @@
 # 🧺 ApexWash — The Sntino Executive Care (v4.0)
 
+[![CI](https://github.com/wib3/apexwash/actions/workflows/ci.yml/badge.svg)](https://github.com/wib3/apexwash/actions/workflows/ci.yml)
+
 **Engineered by IB**  
-🌐 **Live Demo:** [https://apexwash.onrender.com](https://apexwash.onrender.com) | 📡 **Live JSON API:** [https://apexwash.onrender.com/api/orders](https://apexwash.onrender.com/api/orders)
+🌐 **Live Demo:** [https://apexwash.onrender.com](https://apexwash.onrender.com) | 📡 **Live JSON API:** [https://apexwash.onrender.com/api/orders](https://apexwash.onrender.com/api/orders)  
+📄 **API contract:** [openapi.yaml](openapi.yaml) · 🧭 **API walkthrough:** [docs/api-walkthrough.md](docs/api-walkthrough.md) · 🗄️ **Schema:** [schema.sql](schema.sql)
+
+> The live demo runs on Render's free tier. After an idle period the first request can take 20–30 seconds while the instance wakes up.
 
 ApexWash is a full-stack, multi-tenant laundry order management and executive dashboard web application built in **Go (Golang)** using the standard library and backed by **SQLite**. It enables laundry operations to dynamically price services, authenticate customers and staff through a unified portal with HMAC-SHA256 cryptographic session security, enforce authenticated online bookings while supporting staff walk-in delivery logistics, track payment statuses (`Paid` / `Unpaid`), filter and search orders in real time, generate IDOR-protected printable digital receipts, send 1-click WhatsApp status alerts, export accounting data to CSV, and expose order data through a protected JSON REST API.
 
@@ -42,7 +47,7 @@ ApexWash is a full-stack, multi-tenant laundry order management and executive da
 
 - **Backend:** Go Standard Library (`net/http`, `html/template`, `database/sql`, `crypto/hmac`, `crypto/sha256`, `encoding/json`, `encoding/csv`, `net/url`, `strconv`)
 - **Security:** `golang.org/x/crypto/bcrypt` for password hashing + `HMAC-SHA256` signed `HttpOnly` session cookies
-- **Database:** SQLite (`modernc.org/sqlite` — pure Go, CGo-free driver) with automatic schema migration
+- **Database:** SQLite (`modernc.org/sqlite` — pure Go, CGo-free driver), with the schema defined in [`schema.sql`](schema.sql) and applied idempotently at startup
 - **Frontend:** Semantic HTML5 & Custom Flexbox CSS3
 - **Testing:** 14 automated unit & HTTP integration tests using `testing` and `net/http/httptest` against an isolated in-memory SQLite database (`:memory:`)
 - **Deployment:** Render (12-Factor App configuration via `PORT`, `ADMIN_EMAIL`, `STAFF_PASSWORD`, and `SESSION_SECRET` environment variables)
@@ -87,6 +92,47 @@ ApexWash is a full-stack, multi-tenant laundry order management and executive da
 
 ---
 
+## 🗄️ Database Schema
+
+[`schema.sql`](schema.sql) is embedded into the binary with `go:embed` and executed at startup. Every statement is idempotent, so it doubles as the initialization script and the reference schema. Tests execute the same file against an in-memory database.
+
+```mermaid
+erDiagram
+    USERS ||--o{ ORDERS : places
+    USERS {
+        integer id PK
+        text full_name
+        text email UK
+        text password_hash
+        text phone
+        text address
+        text role
+        text account_status
+    }
+    ORDERS {
+        integer id PK
+        integer user_id FK
+        text customer_name
+        text customer_phone
+        text delivery_address
+        text service_name
+        integer quantity
+        real total_cost
+        text status
+        text payment_status
+        datetime created_at
+    }
+    SERVICES {
+        integer id PK
+        text name UK
+        real price
+    }
+```
+
+Orders are isolated by `user_id`. Staff-created walk-in orders have no customer account and are stored with `user_id = 0`. `orders.customer_phone` and `delivery_address` are snapshots taken at booking time, falling back to the linked user's profile.
+
+---
+
 ## 📂 Project Structure
 
 ```text
@@ -95,7 +141,14 @@ apexwash/
 ├── models.go            # Data structures (LaundryItem, Order, User, PageData) & WhatsAppURL helper
 ├── handlers.go          # HTTP handlers for CRUD, HMAC Auth, Phone Validation, Payments, CSV, and Receipts
 ├── handlers_test.go     # 14 automated unit and HTTP integration tests
-├── database.go          # SQLite connection and automatic schema initialization/migration
+├── database.go          # SQLite connection, embedded schema, and default service seeding
+├── schema.sql           # Tables, indexes and foreign keys (embedded into the binary)
+├── openapi.yaml         # OpenAPI 3.0 contract for the JSON API and session endpoints
+├── docs/
+│   └── api-walkthrough.md  # Reproducible, captured request/response flow
+├── .github/
+│   └── workflows/
+│       └── ci.yml       # gofmt, go vet, go test -race, go build
 ├── static/
 │   └── style.css        # Executive dashboard styling
 ├── templates/
@@ -126,13 +179,17 @@ apexwash/
    go mod tidy
    ```
 
-3. **Start the server:**
+3. **Configure credentials and start the server:**
    ```bash
+   export ADMIN_EMAIL="admin@example.com"
+   export STAFF_PASSWORD="choose-a-strong-password"
+   export SESSION_SECRET="$(openssl rand -hex 32)"
    go run .
    ```
+   `STAFF_PASSWORD` and `SESSION_SECRET` must be set on any public deployment. The fallbacks in the code exist for local development only.
 
 4. **Open in your browser:**
-   - **Web Dashboard:** `http://localhost:8081` *(Default Unified Admin Login: `admin@apexwash.com` / `admin123`)*
+   - **Web Dashboard:** `http://localhost:8081` — sign in with the credentials you exported above
    - **Customer Signup:** `http://localhost:8081/signup`
    - **JSON API:** `http://localhost:8081/api/orders`
 
@@ -157,6 +214,13 @@ ApexWash includes **14 unit and HTTP integration tests** using Go's standard `te
 13. `TestSessionTamperingAndAPISecurity` — Verifies HMAC signature rejection on tampered cookies and `401 Unauthorized` on unauthenticated `/api/orders` requests
 14. `TestTogglePaymentHandler` — Verifies staff-only payment status toggling (`Unpaid` ↔ `Paid`)
 
+The suite uses the same embedded [`schema.sql`](schema.sql) as production and runs against an in-memory SQLite database. CI runs `gofmt`, `go vet`, `go test -race` and `go build` on every push to `main` and every pull request.
+
 ```bash
-go test -v
+go test -v ./...
+
+# What CI runs:
+go test -race ./...
 ```
+
+See [`docs/api-walkthrough.md`](docs/api-walkthrough.md) for a live request/response walkthrough of the authenticated API.

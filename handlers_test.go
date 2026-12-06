@@ -21,46 +21,10 @@ func setupTestDB(t *testing.T) {
 		t.Fatalf("Failed to open test database: %v", err)
 	}
 
-	// 1. Create the orders table for testing
-	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS orders (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		user_id INTEGER DEFAULT 0,
-		customer_name TEXT NOT NULL,
-		customer_phone TEXT DEFAULT '',
-		delivery_address TEXT DEFAULT '',
-		service_name TEXT NOT NULL,
-		quantity INTEGER NOT NULL,
-		role TEXT DEFAULT 'customer',
-		account_status TEXT DEFAULT 'active',
-		total_cost INTEGER NOT NULL,
-		status TEXT DEFAULT 'Pending',
-		payment_status TEXT DEFAULT 'Unpaid'
-	)`)
-	if err != nil {
-		t.Fatalf("Failed to create orders table: %v", err)
-	}
-
-	// 2. Create the users table for testing
-	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS users (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		full_name TEXT NOT NULL,
-		email TEXT UNIQUE NOT NULL,
-		phone TEXT UNIQUE NOT NULL,
-		address TEXT NOT NULL,
-		password_hash TEXT NOT NULL
-	)`)
-	if err != nil {
-		t.Fatalf("Failed to create users table: %v", err)
-	}
-
-	// 3. Create the services table for testing
-	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS services (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		name TEXT UNIQUE NOT NULL,
-		price REAL NOT NULL
-	)`)
-	if err != nil {
-		t.Fatalf("Failed to create services table: %v", err)
+	// Use the same embedded schema as production so the tests cannot drift
+	// from database.go. Every test gets a clean in-memory SQLite database.
+	if _, err = db.Exec(schemaSQL); err != nil {
+		t.Fatalf("Failed to initialize test schema: %v", err)
 	}
 
 	// Seed a default test service
@@ -454,7 +418,7 @@ func TestSameNameOrderIsolation(t *testing.T) {
 
 	// 2. Customer #1 ("John Doe", ID 1) books an order
 	form := url.Values{}
-	form.Add("service_name", "Wash & Fold")
+	form.Add("service_name", "Shirt (Wash and Iron)")
 	form.Add("quantity", "3")
 
 	bookReq := httptest.NewRequest(http.MethodPost, "/book", strings.NewReader(form.Encode()))
