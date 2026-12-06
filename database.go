@@ -2,10 +2,14 @@ package main
 
 import (
 	"database/sql"
+	_ "embed"
 	"log"
 
 	_ "modernc.org/sqlite"
 )
+
+//go:embed schema.sql
+var schemaSQL string
 
 var db *sql.DB
 
@@ -17,54 +21,10 @@ func InitDB() {
 		log.Fatal(err)
 	}
 
-	// 1. Updated Users table with address, role, and account_status
-	createUsersTable := `
-	CREATE TABLE IF NOT EXISTS users (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		full_name TEXT NOT NULL,
-		email TEXT UNIQUE NOT NULL,
-		password_hash TEXT NOT NULL,
-		phone TEXT,
-		address TEXT,
-		role TEXT DEFAULT 'customer',
-		account_status TEXT DEFAULT 'active'
-	);`
-	_, err = db.Exec(createUsersTable)
-	if err != nil {
-		log.Fatalf("Failed to create users table: %v", err)
-	}
-
-	// 2. New Services table for dynamic pricing
-	createServicesTable := `
-	CREATE TABLE IF NOT EXISTS services (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		name TEXT UNIQUE NOT NULL,
-		price REAL NOT NULL
-	);`
-	_, err = db.Exec(createServicesTable)
-	if err != nil {
-		log.Fatalf("Failed to create services table: %v", err)
-	}
-
-	// 3. Restored Orders table (WITH ALL REQUIRED COLUMNS)
-	createOrdersTable := `
-	CREATE TABLE IF NOT EXISTS orders (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		user_id INTEGER NOT NULL,
-		customer_name TEXT NOT NULL,
-		customer_phone TEXT,
-		delivery_address TEXT,
-		service_name TEXT NOT NULL,
-		quantity INTEGER NOT NULL,
-		total_cost REAL NOT NULL,
-		status TEXT DEFAULT 'Pending',
-		payment_status TEXT DEFAULT 'Unpaid',
-		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-		FOREIGN KEY(user_id) REFERENCES users(id)
-	);`
-	_, err = db.Exec(createOrdersTable)
-	if err != nil {
-		log.Fatalf("Failed to create orders table: %v", err)
+	// schema.sql is the single source of truth for tables, indexes and
+	// foreign keys. Every statement is idempotent.
+	if _, err = db.Exec(schemaSQL); err != nil {
+		log.Fatalf("Failed to initialize schema: %v", err)
 	}
 
 	// Auto-fill prices if the table is new
